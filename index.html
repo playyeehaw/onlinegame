@@ -1,0 +1,566 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+
+// --- STYLES & ANIMATIONS (From Style Guide) ---
+const customStyles = `
+  @import url('https://fonts.googleapis.com/css2?family=Arvo:ital,wght@0,400;0,700;1,400&family=Rye&family=Special+Elite&display=swap');
+
+  :root {
+    --c-parchment: #f4e4bc;
+    --c-leather: #3d2b1f;
+    --c-rust: #a0522d;
+    --c-gold: #d4af37;
+    --c-midnight: #1a0f0a;
+    --c-wood: #2d1b0d;
+  }
+
+  .font-rye { font-family: 'Rye', cursive; }
+  .font-elite { font-family: 'Special Elite', cursive; }
+  .font-arvo { font-family: 'Arvo', serif; }
+
+  /* Tabletop Background */
+  .bg-tabletop {
+    background-color: var(--c-midnight);
+    background-image: 
+      linear-gradient(rgba(26, 15, 10, 0.8), rgba(26, 15, 10, 0.9)),
+      repeating-linear-gradient(45deg, var(--c-wood), var(--c-wood) 10px, rgba(0,0,0,0.3) 10px, rgba(0,0,0,0.3) 20px);
+  }
+
+  /* Parchment Card & Rope Border */
+  .parchment-card {
+    background-color: var(--c-parchment);
+    color: var(--c-leather);
+    position: relative;
+    border-radius: 0.5rem;
+    box-shadow: inset 0 0 40px rgba(61, 43, 31, 0.3), inset 0 0 15px rgba(61, 43, 31, 0.6), 10px 15px 30px rgba(0,0,0,0.8);
+    transform: rotate(1deg); /* Slight random rotation */
+    
+    /* Rope Border Implementation */
+    border: 8px solid transparent;
+    border-image: radial-gradient(var(--c-rust) 20%, var(--c-leather) 80%) 1;
+  }
+
+  /* Paper fiber texture overlay */
+  .parchment-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: 0.5rem;
+    mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.15'/%3E%3C/svg%3E");
+    z-index: 0;
+  }
+  
+  /* Ensure content stays above the texture */
+  .parchment-content {
+    position: relative;
+    z-index: 10;
+  }
+
+  /* Cowboy Buttons */
+  .cowboy-btn {
+    background-color: var(--c-leather);
+    color: var(--c-parchment);
+    border: 2px solid var(--c-gold);
+    border-radius: 0.5rem;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+    transition: all 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  .cowboy-btn:hover:not(:disabled) {
+    background-color: var(--c-rust);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 15px rgba(0,0,0,0.7);
+  }
+  .cowboy-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.6);
+  }
+  .cowboy-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    filter: grayscale(0.6);
+  }
+
+  /* Dice Styles */
+  .yeehaw-dice {
+    background-color: var(--c-parchment);
+    border: 2px solid var(--c-leather);
+    box-shadow: inset 0 0 10px rgba(61,43,31,0.2), 3px 5px 8px rgba(0,0,0,0.5);
+    border-radius: 0.5rem;
+  }
+  .yeehaw-dice-locked {
+    background-color: var(--c-gold);
+    border: 3px solid var(--c-leather);
+    box-shadow: inset 0 0 20px rgba(160, 82, 45, 0.6), 0 0 15px var(--c-gold);
+  }
+  .dice-dot {
+    background-color: var(--c-leather);
+    box-shadow: inset 1px 1px 2px rgba(0,0,0,0.6);
+  }
+
+  /* Animations */
+  @keyframes slideIn {
+    from { transform: translateX(-50vw) rotate(-15deg); opacity: 0; }
+    to { transform: translateX(0) rotate(1deg); opacity: 1; }
+  }
+  .slide-in-anim {
+    animation: slideIn 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+  }
+
+  @keyframes yeehaw-shake {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(4px, 2px) rotate(2deg); }
+    50% { transform: translate(-4px, -2px) rotate(-2deg); }
+    75% { transform: translate(-2px, 4px) rotate(1deg); }
+  }
+  .yeehaw-anim {
+    animation: yeehaw-shake 0.5s infinite;
+  }
+
+  /* Rolling dice shake (from original, slightly tuned) */
+  @keyframes roll-shake {
+    0%, 100% { transform: translate(0,0) rotate(0deg); }
+    20% { transform: translate(-3px, 2px) rotate(-3deg); }
+    40% { transform: translate(3px, -2px) rotate(3deg); }
+    60% { transform: translate(-3px, -2px) rotate(-3deg); }
+    80% { transform: translate(3px, 2px) rotate(3deg); }
+  }
+  .rolling-anim {
+    animation: roll-shake 0.2s infinite;
+  }
+`;
+
+// Iconography: Sheriff Star
+const SheriffStar = ({ className }) => (
+  <svg viewBox="0 0 24 24" fill="var(--c-gold)" stroke="var(--c-leather)" strokeWidth="1.5" className={className}>
+    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+  </svg>
+);
+
+// --- AUDIO SYNTHESIS ---
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.isPlayingBgm = false;
+    this.bgmStep = 0;
+    this.bgmTimeout = null;
+  }
+  init() {
+    if (!this.ctx) {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+  playPluck(frequency, timeOffset = 0, duration = 0.5, volume = 0.3) {
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(frequency, this.ctx.currentTime + timeOffset);
+    gain.gain.setValueAtTime(0, this.ctx.currentTime + timeOffset);
+    gain.gain.linearRampToValueAtTime(volume, this.ctx.currentTime + timeOffset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + timeOffset + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(this.ctx.currentTime + timeOffset);
+    osc.stop(this.ctx.currentTime + timeOffset + duration);
+  }
+  playLockSound() {
+    this.init();
+    this.playPluck(400, 0, 0.1);
+    this.playPluck(600, 0.05, 0.1);
+  }
+  playRoundWin() {
+    this.init();
+    const notes = [392.00, 493.88, 587.33, 783.99]; 
+    notes.forEach((freq, i) => this.playPluck(freq, i * 0.08, 0.3));
+  }
+  playGameWin() {
+    this.init();
+    const melody = [523.25, 587.33, 659.25, 523.25, 659.25, 783.99, 1046.50];
+    melody.forEach((freq, i) => this.playPluck(freq, i * 0.15, 0.4));
+  }
+  playYeehaw() {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance("Yee haw!");
+      
+      const voices = window.speechSynthesis.getVoices();
+      // Find a standard American male voice
+      const maleAmericanVoice = voices.find(v => 
+        (v.name.includes('David') || v.name.includes('Fred') || v.name.includes('Alex')) && v.lang.includes('en-US')
+      ) || voices.find(v => v.lang === 'en-US');
+
+      if (maleAmericanVoice) {
+        utterance.voice = maleAmericanVoice;
+      }
+
+      // Use standard pitch and rate to avoid sounding robotic
+      utterance.rate = 1.0; 
+      utterance.pitch = 1.0; 
+      utterance.volume = 1;
+      window.speechSynthesis.speak(utterance);
+    }
+  }
+  startBGM() {
+    this.init();
+    if (this.isPlayingBgm) return;
+    this.isPlayingBgm = true;
+    this.bgmStep = 0;
+    
+    const playNextNote = () => {
+      if (!this.isPlayingBgm) return;
+      
+      const step = this.bgmStep % 4;
+      
+      if (step === 0) {
+        // Boom (Root G2)
+        this.playPluck(98.00, 0, 0.4, 0.15); 
+      } else if (step === 1 || step === 3) {
+        // Chuck (Chord G4, B4, D5)
+        this.playPluck(392.00, 0, 0.1, 0.05); 
+        this.playPluck(493.88, 0, 0.1, 0.05); 
+        this.playPluck(587.33, 0, 0.1, 0.05); 
+      } else if (step === 2) {
+        // Boom (Fifth D2)
+        this.playPluck(73.42, 0, 0.4, 0.15); 
+      }
+
+      this.bgmStep++;
+      this.bgmTimeout = setTimeout(playNextNote, 350); 
+    };
+    
+    playNextNote();
+  }
+  stopBGM() {
+    this.isPlayingBgm = false;
+    if (this.bgmTimeout) clearTimeout(this.bgmTimeout);
+  }
+}
+
+const audio = new SoundEngine();
+
+// --- COMPONENTS ---
+
+// The individual Die component
+const Die = ({ value, isLocked, isRolling }) => {
+  const getDots = (val) => {
+    const dots = Array(9).fill(false);
+    if (val === 1) dots[4] = true;
+    else if (val === 2) { dots[0] = true; dots[8] = true; }
+    else if (val === 3) { dots[0] = true; dots[4] = true; dots[8] = true; }
+    else if (val === 4) { dots[0] = true; dots[2] = true; dots[6] = true; dots[8] = true; }
+    else if (val === 5) { dots[0] = true; dots[2] = true; dots[4] = true; dots[6] = true; dots[8] = true; }
+    else if (val === 6) { dots[0] = true; dots[2] = true; dots[3] = true; dots[5] = true; dots[6] = true; dots[8] = true; }
+    return dots;
+  };
+
+  return (
+    <div 
+      className={`
+        relative w-20 h-20 sm:w-24 sm:h-24 p-2 sm:p-3
+        grid grid-cols-3 grid-rows-3 gap-1 
+        transition-all duration-300 parchment-content
+        ${isRolling ? 'rolling-anim opacity-80' : ''}
+        ${isLocked ? 'yeehaw-dice-locked scale-110 z-10' : 'yeehaw-dice'}
+      `}
+    >
+      {value === 0 && (
+        <div className="absolute inset-0 flex items-center justify-center font-elite text-3xl font-bold opacity-50" style={{ color: 'var(--c-leather)' }}>
+          ?
+        </div>
+      )}
+      {value > 0 && getDots(value).map((isActive, i) => (
+        <div key={i} className="w-full h-full flex items-center justify-center">
+          {isActive && (
+            <div className={`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full ${isLocked ? 'bg-white' : 'dice-dot'}`} />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// Main App Component
+export default function App() {
+  const [gameState, setGameState] = useState('menu'); 
+  const [round, setRound] = useState(1);
+  const [dice, setDice] = useState(Array(5).fill({ value: 0, isLocked: false }));
+  
+  // Timer state
+  const [timeElapsed, setTimeElapsed] = useState(0);
+  const startTimeRef = useRef(null);
+  const accumulatedTimeRef = useRef(0);
+  const timerFrameRef = useRef(null);
+
+  useEffect(() => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js';
+    script.async = true;
+    document.body.appendChild(script);
+    return () => {
+      document.body.removeChild(script);
+      audio.stopBGM();
+    };
+  }, []);
+
+  const updateTimer = useCallback(() => {
+    if (startTimeRef.current) {
+      const now = performance.now();
+      setTimeElapsed(accumulatedTimeRef.current + (now - startTimeRef.current));
+      timerFrameRef.current = requestAnimationFrame(updateTimer);
+    }
+  }, []);
+
+  const startTimer = () => {
+    if (!startTimeRef.current) {
+      startTimeRef.current = performance.now();
+      timerFrameRef.current = requestAnimationFrame(updateTimer);
+    }
+  };
+
+  const pauseTimer = () => {
+    if (startTimeRef.current) {
+      accumulatedTimeRef.current += performance.now() - startTimeRef.current;
+      startTimeRef.current = null;
+      if (timerFrameRef.current) cancelAnimationFrame(timerFrameRef.current);
+    }
+  };
+
+  const resetTimer = () => {
+    startTimeRef.current = null;
+    accumulatedTimeRef.current = 0;
+    setTimeElapsed(0);
+    if (timerFrameRef.current) cancelAnimationFrame(timerFrameRef.current);
+  };
+
+  const formatTime = (ms) => {
+    const totalSeconds = ms / 1000;
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = Math.floor(totalSeconds % 60);
+    const millis = Math.floor((ms % 1000) / 10);
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}.${millis.toString().padStart(2, '0')}`;
+  };
+
+  const triggerConfetti = (isBig) => {
+    if (window.confetti) {
+      const duration = isBig ? 3000 : 1500;
+      const end = Date.now() + duration;
+      // Using guide colors for confetti
+      const colors = ['#d4af37', '#a0522d', '#3d2b1f']; 
+
+      (function frame() {
+        window.confetti({
+          particleCount: isBig ? 6 : 4,
+          angle: 60,
+          spread: 65,
+          origin: { x: 0 },
+          colors: colors,
+          shapes: ['square', 'circle']
+        });
+        window.confetti({
+          particleCount: isBig ? 6 : 4,
+          angle: 120,
+          spread: 65,
+          origin: { x: 1 },
+          colors: colors,
+          shapes: ['square', 'circle']
+        });
+
+        if (Date.now() < end) {
+          requestAnimationFrame(frame);
+        }
+      }());
+    }
+  };
+
+  const startGame = () => {
+    audio.init();
+    if ('speechSynthesis' in window) {
+      const warmup = new SpeechSynthesisUtterance("");
+      window.speechSynthesis.speak(warmup);
+    }
+    setRound(1);
+    setDice(Array(5).fill({ value: 0, isLocked: false }));
+    resetTimer();
+    setGameState('playing');
+    startTimer(); 
+    audio.startBGM();
+  };
+
+  const handleRoll = () => {
+    if (gameState !== 'playing') return;
+    setGameState('rolling');
+    
+    setTimeout(() => {
+      let newLocksCount = 0;
+      const newDice = dice.map(die => {
+        if (die.isLocked) return die;
+        
+        const newValue = Math.floor(Math.random() * 6) + 1;
+        const isNowLocked = newValue === round;
+        
+        if (isNowLocked) newLocksCount++;
+        
+        return { value: newValue, isLocked: isNowLocked };
+      });
+
+      setDice(newDice);
+      const totalLocked = newDice.filter(d => d.isLocked).length;
+
+      if (totalLocked === 5) {
+        pauseTimer(); 
+        setGameState('round_complete');
+        audio.playYeehaw(); 
+
+        if (round === 6) {
+          audio.stopBGM();
+          setGameState('game_complete');
+          audio.playGameWin();
+          triggerConfetti(true);
+        } else {
+          audio.playRoundWin();
+          triggerConfetti(false);
+          
+          setTimeout(() => {
+            setRound(prev => prev + 1);
+            setDice(Array(5).fill({ value: 0, isLocked: false }));
+            setGameState('playing');
+            startTimer();
+          }, 3000);
+        }
+      } else {
+        if (newLocksCount > 0) {
+          audio.playLockSound();
+        }
+        setGameState('playing');
+      }
+    }, 400); 
+  };
+
+  return (
+    <div className="min-h-screen bg-tabletop flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden relative">
+      <style>{customStyles}</style>
+
+      {/* Main Wanted Poster */}
+      <div className="parchment-card w-full max-w-3xl p-8 sm:p-12 flex flex-col items-center z-10 slide-in-anim">
+        
+        <div className="parchment-content w-full">
+          {/* Header Section */}
+          <div className="text-center mb-10 w-full flex flex-col items-center">
+            <h1 
+              className="font-rye text-6xl sm:text-7xl mb-2 tracking-widest"
+              style={{ color: 'var(--c-leather)' }}
+            >
+              YEEHAW!
+            </h1>
+            
+            {gameState !== 'menu' && (
+              <div 
+                className="flex w-full justify-between items-end mt-6 pb-4 border-b-2"
+                style={{ borderColor: 'var(--c-rust)' }}
+              >
+                <div className="flex flex-col items-start">
+                  <span className="font-elite text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--c-rust)' }}>Target</span>
+                  <span className="text-2xl font-bold font-elite" style={{ color: 'var(--c-leather)' }}>
+                    Round {round} : Roll {round}'s
+                  </span>
+                </div>
+                <div className="flex flex-col items-end">
+                  <span className="font-elite text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--c-rust)' }}>Clock</span>
+                  <span className="text-3xl font-elite font-bold" style={{ color: 'var(--c-leather)' }}>
+                    {formatTime(timeElapsed)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Body / Dice Area */}
+          {gameState === 'menu' ? (
+            <div className="flex flex-col items-center py-6">
+              <div className="font-arvo text-center mb-10 max-w-lg text-lg sm:text-xl leading-relaxed">
+                <p className="mb-6 font-bold" style={{ color: 'var(--c-rust)' }}>
+                  Listen up, partner! Here's how we play:
+                </p>
+                <ul className="text-left mx-auto inline-block mb-8 space-y-3">
+                  <li><span className="font-bold font-elite">1. THE TARGET:</span> Round 1 needs five 1s. Round 2 needs five 2s. Go all the way to 6s.</li>
+                  <li><span className="font-bold font-elite">2. THE ROLL:</span> Mash that "Roll Bones" button to throw the dice.</li>
+                  <li><span className="font-bold font-elite">3. THE LOCK:</span> Dice matching your target lock automatically. Keep rollin' the rest!</li>
+                  <li><span className="font-bold font-elite">4. THE CLOCK:</span> Clear all 6 rounds to stop the timer.</li>
+                </ul>
+                <p className="font-bold text-2xl font-elite" style={{ color: 'var(--c-rust)' }}>
+                  Got the fastest hands in the West?
+                </p>
+              </div>
+              <button 
+                onClick={startGame}
+                className="cowboy-btn px-12 py-5 text-3xl tracking-widest uppercase"
+              >
+                Saddle Up!
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center w-full">
+              
+              <div className="flex flex-wrap justify-center gap-4 sm:gap-6 mb-12">
+                {dice.map((die, index) => (
+                  <Die 
+                    key={index}
+                    value={die.value}
+                    isLocked={die.isLocked}
+                    isRolling={gameState === 'rolling' && !die.isLocked}
+                  />
+                ))}
+              </div>
+
+              {/* Controls / Messages */}
+              <div className="h-28 flex items-center justify-center w-full">
+                {gameState === 'playing' || gameState === 'rolling' ? (
+                  <button
+                    onClick={handleRoll}
+                    disabled={gameState === 'rolling'}
+                    className={`
+                      cowboy-btn w-full max-w-xs py-4 text-3xl tracking-widest uppercase
+                    `}
+                  >
+                    {gameState === 'rolling' ? 'ROLLIN...' : 'ROLL BONES'}
+                  </button>
+                ) : gameState === 'round_complete' ? (
+                  <div className="flex items-center gap-4 yeehaw-anim">
+                    <SheriffStar className="w-10 h-10" />
+                    <div 
+                      className="text-4xl sm:text-5xl font-rye" 
+                      style={{ color: 'var(--c-rust)' }}
+                    >
+                      NICE SHOOTIN'!
+                    </div>
+                    <SheriffStar className="w-10 h-10" />
+                  </div>
+                ) : gameState === 'game_complete' ? (
+                  <div className="flex flex-col items-center yeehaw-anim">
+                    <div className="flex items-center gap-4 mb-6">
+                      <SheriffStar className="w-12 h-12" />
+                      <div className="text-4xl sm:text-6xl font-rye text-center" style={{ color: 'var(--c-gold)' }}>
+                        YOU WON THE WEST!
+                      </div>
+                      <SheriffStar className="w-12 h-12" />
+                    </div>
+                    <button 
+                      onClick={startGame}
+                      className="cowboy-btn px-8 py-3 text-2xl tracking-widest uppercase yeehaw-anim"
+                      style={{ animationDuration: '3s' }} // Slower shake for the button
+                    >
+                      Play Again, Partner
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
